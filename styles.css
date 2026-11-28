@@ -469,6 +469,22 @@ select#pageSizeSel {
 }
 
 /* ---------- Values mode ---------- */
+.checkbox-filter-onlyvisible {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid var(--ag-border-color, #ddd);
+}
+
+.checkbox-filter-onlyvisible input {
+  margin: 0;
+  cursor: pointer;
+}
+
 .checkbox-filter-actions {
   display: flex;
   gap: 4px;
@@ -651,4 +667,17 @@ select#pageSizeSel {
   opacity: 0.4;
   cursor: not-allowed;
   background: transparent;
+}
+
+.tagChip {
+  display: inline-block;
+  padding: 0.35em 0.65em;
+  border-radius: 50rem;
+  font-size: 0.75em;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
+  vertical-align: baseline;
+  text-align: center;
 }

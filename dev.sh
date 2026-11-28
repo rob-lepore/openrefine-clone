@@ -40,13 +40,15 @@ exec docker run --rm -it --name "$NAME" -p "$PORT:8080" -u "$(id -u)" \
 input1=/gx/hom_file.tsv
 input2=/gx/het_file.tsv
 input3=/gx/comp_file.tsv
-input4=/gx/hom_filters.json
-input5=/gx/het_filters.json
-input6=/gx/comp_filters.json
+input4=/gx/impr_file.tsv
+input5=/gx/hom_filters.json
+input6=/gx/het_filters.json
+input7=/gx/comp_filters.json
+input8=/gx/impr_filters.json
 out_dir=/gx/gr_outputs
 
 # Link inputs and outputs
-link_names=(input1.tsv input2.tsv input3.tsv hom_filters.json het_filters.json comp_filters.json)
+link_names=(input1.tsv input2.tsv input3.tsv input4.tsv hom_filters.json het_filters.json comp_filters.json impr_filters.json)
 for ((i = 0; i < ${#link_names[@]}; i++)); do
   var="input$((i + 1))"
   src="${!var:-}"
@@ -56,10 +58,10 @@ done
 # Make server-side state files
 mkdir -p /tmp/.nginx_tmp
 mkdir -p /tmp/state
-for file_name in hom_state het_state comp_state; do
-  echo "{\"state\": {}, \"notes\": {}}" > "/tmp/state/${file_name}.json"
+for file_name in hom_state het_state comp_state impr_state; do
+  echo "{\"state\": {}, \"notes\": {}, \"tags\": {}}" > "/tmp/state/${file_name}.json"
 done
-echo "{\"0\": \"$(basename "$input1")\", \"1\": \"$(basename "$input2")\", \"2\": \"$(basename "$input3")\" }" > "/tmp/state/user_file_names.json"
+echo "{\"0\": \"$(basename "$input1")\", \"1\": \"$(basename "$input2")\", \"2\": \"$(basename "$input3")\", \"3\": \"$(basename "$input4")\" }" > "/tmp/state/user_file_names.json"
 
 # Make outputs dir
 mkdir -p "$out_dir"

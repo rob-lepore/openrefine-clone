@@ -10,26 +10,55 @@
         </entry_point>
     </entry_points>
     <command detect_errors="exit_code"><![CDATA[
-          ln -s '$input1' /usr/share/nginx/html/input1.tsv ;
-          ln -s '$input2' /usr/share/nginx/html/input2.tsv ;
-          #if $input3:
-              ln -s '$input3' /usr/share/nginx/html/input3.tsv ;
-          #end if
-          mkdir -p "\$(dirname '$out_file1')/.nginx_tmp" ;
-          sed -e "s|__OUT__|$out_file1|g" -e "s|__OUTDIR__|\$(dirname '$out_file1')|g" /etc/nginx/nginx.conf.tpl > /tmp/nginx.conf ;
-          nginx -c /tmp/nginx.conf -g 'daemon off;'
-        ]]></command>
+        ## Link degli input (input3..input6 opzionali)
+        #set $link_names = ['input1.tsv', 'input2.tsv', 'input3.tsv', 'hom_filters.json', 'het_filters.json', 'comp_filters.json']
+        #set $srcs = [$input1, $input2, $input3, $input4, $input5, $input6]
+        #for $i, $src in enumerate($srcs)
+            #if $src
+        ln -s '$src' '/usr/share/nginx/html/${link_names[$i]}';
+            #end if
+        #end for
+
+        ## Cartelle di output e temporanea (fuori da gr_outputs)
+        out_dir=gr_outputs &&
+        mkdir -p "\$out_dir" /tmp/.nginx_tmp &&
+
+        ## File di stato lato server
+        mkdir -p /tmp/state &&
+        for file_name in hom_state het_state comp_state; do
+            echo '{"state": {}, "notes": {}}' > "/tmp/state/\${file_name}.json";
+        done &&
+
+        ## Nomi dei file utente (nomi della history)
+        #set $name1 = str($input1.name).replace('"', '')
+        #set $name2 = str($input2.name).replace('"', '')
+        #set $name3 = str($input3.name).replace('"', '') if $input3 else ''
+        echo '{"0": "$name1", "1": "$name2", "2": "$name3"}' > /tmp/state/user_file_names.json &&
+
+        ## Configurazione nginx e avvio
+        sed -e "s|__OUTDIR__|\$(pwd)/\$out_dir|g" /etc/nginx/nginx.conf.tpl > /tmp/nginx.conf &&
+        nginx -c /tmp/nginx.conf -g 'daemon off;'
+    ]]></command>
     <environment_variables>
     </environment_variables>
 
     <inputs>
-        <param name="input1" type="data" format="txt,tabular" label="HOM File" />
-        <param name="input2" type="data" format="txt,tabular" label="HET File" />
-        <param name="input3" type="data" format="txt,tabular" optional="true"
-            label="COMP File (optional)" />
+    <param name="input1" type="data" format="txt,tabular" label="HOM File"/>
+    <param name="input2" type="data" format="txt,tabular" label="HET File"/>
+    <param name="input3" type="data" format="txt,tabular" optional="true" label="COMP File (optional)"/>
+    <param name="input4" type="data" format="json" optional="true" label="HOM Filters (optional)"/>
+    <param name="input5" type="data" format="json" optional="true" label="HET Filters (optional)"/>
+    <param name="input6" type="data" format="json" optional="true" label="COMP Filters (optional)"/>
+    <param name="namespace" type="select" label="Execution project">
+        <option value="none">Choose</option>
+        <option value="nextflow">Project nextflow</option>
+        <option value="report-ai">Project report-ai</option>
+    </param>
     </inputs>
     <outputs>
-        <data format="tsv" name="out_file1" label="Risultato Generefine" />
+        <collection name="results" type="list" label="Risultati su ${on_string}">
+        <discover_datasets pattern="__name_and_ext__" directory="gr_outputs" visible="false"/>
+        </collection>
     </outputs>
     <tests></tests>
 

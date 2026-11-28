@@ -8,6 +8,9 @@ const datasets = {
   get: (idx) => {
     return datasets._list[idx];
   },
+  addEmpty: () => {
+    datasets._list.push({});
+  },
   _list: [],
   columnState: [],
 };
@@ -19,11 +22,13 @@ function main() {
     fileNamesRes = await fetch("user_file_names.json");
     fileNames = await fileNamesRes.json();
 
-    let i;
-    for (i = 0; i < 3; i++) {
+    const missing = [];
+    for (let i = 0; i < 4; i++) {
       const response = await fetch(`input${i + 1}.tsv`);
       if (response.status == 404) {
-        break;
+        missing.push(i);
+        datasets.addEmpty();
+        continue;
       }
       const blob = await response.blob();
       const file = new File([blob], fileNames[i], {
@@ -35,11 +40,11 @@ function main() {
       const filtersRes = await fetch(DataManager.filterURI[i]);
       if (filtersRes.ok) {
         const filters = await filtersRes.json();
-        console.log(i, filters);
         datasets.get(i).filterModel = filters;
       }
     }
-    if (i < 3) UIManager.els.COMPbtn.classList.add("disabled");
+    if (missing.includes(2)) UIManager.els.COMPbtn.classList.add("disabled");
+    if (missing.includes(3)) UIManager.els.IMPRbtn.classList.add("disabled");
 
     await TableManager.switchDataset(0);
     document.getElementById("fileTabs").classList.remove("hidden");
@@ -78,6 +83,7 @@ class UIManager {
     HOMbtn: document.getElementById("HOMbtn"),
     HETbtn: document.getElementById("HETbtn"),
     COMPbtn: document.getElementById("COMPbtn"),
+    IMPRbtn: document.getElementById("IMPRbtn"),
     gridWrap: document.getElementById("gridWrap"),
   };
 
@@ -107,22 +113,26 @@ class UIManager {
     document.querySelectorAll(".dropdown-menu").forEach((menu) => {
       menu.addEventListener("click", (e) => e.stopPropagation());
     });
-    this.els.HOMbtn.addEventListener("click", () => {
-      TableManager.switchDataset(0);
+    this.els.HOMbtn.addEventListener("click", async () => {
+      await TableManager.switchDataset(0);
     });
-    this.els.HETbtn.addEventListener("click", () => {
-      TableManager.switchDataset(1);
+    this.els.HETbtn.addEventListener("click", async () => {
+      await TableManager.switchDataset(1);
     });
-    this.els.COMPbtn.addEventListener("click", () => {
+    this.els.COMPbtn.addEventListener("click", async () => {
       if (this.els.COMPbtn.classList.contains("disabled")) return;
-      TableManager.switchDataset(2);
+      await TableManager.switchDataset(2);
+    });
+    this.els.IMPRbtn.addEventListener("click", async () => {
+      if (this.els.IMPRbtn.classList.contains("disabled")) return;
+      await TableManager.switchDataset(3);
     });
 
     this.els.confInput.addEventListener("change", DataManager.loadFilters);
 
     this.els.pageSizeSel.addEventListener("change", () => {
       if (!gridApi) return;
-      const val = parseInt(els.pageSizeSel.value, 10);
+      const val = parseInt(UIManager.els.pageSizeSel.value, 10);
       if (val === 0) {
         gridApi.setGridOption("pagination", false);
       } else {
@@ -312,17 +322,20 @@ class DataManager {
     0: "hom_state.json",
     1: "het_state.json",
     2: "comp_state.json",
+    3: "impr_state.json",
   };
   static filterURI = {
     0: "hom_filters.json",
     1: "het_filters.json",
     2: "comp_filters.json",
+    3: "impr_filters.json",
   };
   static outFilterURI = {
     0: "out_hom_filters.json",
     1: "out_het_filters.json",
     2: "out_comp_filters.json",
-  }
+    3: "out_impr_filters.json",
+  };
 
   static downloadFilters() {
     const configs = gridApi.getFilterModel();
@@ -408,13 +421,17 @@ class DataManager {
     const selected = e.srcElement === UIManager.els.downloadSelBtn;
     if (!gridApi) return;
 
-    const gtypeLabels = { 0: "HOM", 1: "HET", 2: "COMP" };
+    const gtypeLabels = { 0: "HOM", 1: "HET", 2: "COMP", 3: "IMPR" };
     const lines = []; // declared OUTSIDE the loop now
     let headerWritten = false;
     const originalDataset = datasets._activeidx; // save so we can restore after export
 
     const filters = [];
-    for (let i = 0; i < datasets._list.length; i++) {
+    for (let i = 0; i < 4; i++) {
+      if (!datasets.get(i).rows) {
+        filters.push({});
+        continue;
+      }
       await TableManager.switchDataset(i);
 
       filters.push(gridApi.getFilterModel());
@@ -432,7 +449,7 @@ class DataManager {
 
       // write header once, with GTYPE appended
       if (!headerWritten) {
-        lines.push([...fields, "GTYPE"].map(tsvEscape).join("\t"));
+        lines.push([...fields, "GR_SHEET"].map(tsvEscape).join("\t"));
         headerWritten = true;
       }
 
@@ -447,7 +464,7 @@ class DataManager {
         });
       }
 
-      // 3. Build TSV lines for this dataset, with GTYPE value appended
+      // 3. Build TSV lines for this dataset, with GR_SHEET value appended
       rows.forEach((r) => {
         const values = fields.map((f) => tsvEscape(r[f]));
         values.push(gtypeLabels[i]);
@@ -471,7 +488,6 @@ class DataManager {
       });
 
       if (!response.ok) {
-        console.log(response);
         throw new Error(
           `Errore HTTP: ${response.status} ${response.statusText}`,
         );
@@ -484,7 +500,6 @@ class DataManager {
         });
 
         if (!response.ok) {
-          console.log(response);
           throw new Error(
             `Errore HTTP: ${response.status} ${response.statusText}`,
           );
@@ -498,15 +513,18 @@ class DataManager {
   }
 
   static async saveState(whichDataset, state) {
-    console.log("saving state for ds ", whichDataset);
 
     const notes = {};
+    const tags = {};
     datasets.getActive().rows.forEach((r) => {
       if (r["Notes"]) notes[r.__id] = r["Notes"];
+      if (r["Tags"]) tags[r.__id] = r["Tags"];
     });
+
     const obj = {
       state: state,
       notes: notes,
+      tags: tags,
     };
 
     await fetch(this.stateURI[whichDataset], {
@@ -517,7 +535,6 @@ class DataManager {
   }
 
   static async getState(whichDataset) {
-    console.log("getting state for ds ", whichDataset);
     try {
       const res = await fetch(this.stateURI[whichDataset]);
       const state = await res.json();
@@ -529,8 +546,16 @@ class DataManager {
 }
 
 class TableManager {
-  static initGrid(headers, rows, state) {
-    console.log("Initializing", { headers, rows, state });
+  static TAGS = {
+    P: { label: "P", bg: "#dc3545" }, // rosso
+    LP: { label: "LP", bg: "#fd7e14" }, // arancione
+    VUS: { label: "VUS", bg: "#ffc107", fg: "#000" }, // giallo
+    LB: { label: "LB", bg: "#20c997" }, // verde acqua
+    B: { label: "B", bg: "#198754" }, // verde
+    IF: { label: "IF", bg: "#1482ff" },
+  };
+
+  static initGrid(ds_idx, headers, rows, state) {
     const { scroll, ...stateToRestore } = state;
 
     const columnDefs = this.buildColumnDefs(headers, rows);
@@ -566,26 +591,37 @@ class TableManager {
       pagination: UIManager.els.pageSizeSel.value != 0,
       paginationPageSize: UIManager.els.pageSizeSel.value,
       paginationPageSizeSelector: false,
-      onSelectionChanged: this.updateDatasetsState,
-      onModelUpdated: this.updateDatasetsState,
-      onRowDataUpdated: this.updateDatasetsState,
-      onFilterChanged: this.updateDatasetsState,
-      onColumnVisible: this.updateDatasetsState,
-      onColumnMoved: this.updateDatasetsState,
+      onSelectionChanged: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
+      onModelUpdated: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
+      onRowDataUpdated: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
+      onFilterChanged: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
+      onColumnVisible: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
+      onColumnMoved: (e) => {
+        this.updateDatasetsState(ds_idx, e.api);
+      },
       onColumnResized: (e) => {
-        if (e.finished) this.updateDatasetsState();
+        if (e.finished) this.updateDatasetsState(ds_idx, e.api);
       },
       onColumnPinned: this.updateDatasetsState,
       onCellValueChanged: (e) => {
         const rowID = e.data["__id"];
-        datasets.getActive().rows[rowID]["Notes"] = e.newValue;
-        this.updateDatasetsState();
+        datasets.getActive().rows[rowID][e.column.colId] = e.newValue;
+        this.updateDatasetsState(ds_idx, e.api);
       },
     };
 
     // Add checkbox selection column
     columnDefs[0].checkboxSelection = true;
-    columnDefs[0].headerCheckboxSelection = true;
 
     const eGridDiv = document.getElementById("myGrid");
     eGridDiv.innerHTML = "";
@@ -624,21 +660,32 @@ class TableManager {
         row[f] = parseFloat(row[f]);
         if (isNaN(row[f])) row[f] = "";
       });
+      if (row["Tags"] == undefined) row["Tags"] = "";
+      if (row["Notes"] == undefined) row["Notes"] = "";
     });
 
     return headers.map((h) => {
       const isNotes = h == "Notes";
+      const isTags = h == "Tags";
       const numeric = !isNotes && isNumericColumn(h);
       const isLink = !isNotes && !numeric && isLinkColumn(h);
+
+      const renderer = isLink
+        ? this.cellRenderers.linkCellRenderer
+        : isTags
+          ? this.cellRenderers.tagsCellRenderer
+          : !numeric
+            ? this.cellRenderers.textAreaCellRenderer
+            : undefined;
 
       return {
         field: h,
         headerName: h,
-        editable: isNotes,
-        pinned: isNotes ? "left" : "",
+        editable: isNotes || isTags,
+        pinned: isNotes || isTags ? "left" : "",
         sortable: true,
         resizable: true,
-        lockVisible: isNotes,
+        lockVisible: isNotes || isTags,
         cellDataType: false,
         filter: numeric ? "agNumberColumnFilter" : this.CheckboxListFilter,
         filterParams: numeric
@@ -663,17 +710,29 @@ class TableManager {
         floatingFilter: true,
         floatingFilterComponent: numeric ? "" : this.CheckboxListFloatingFilter,
         minWidth: 120,
-        cellRenderer: isLink
-          ? this.cellRenderers.linkCellRenderer
-          : !numeric
-            ? this.cellRenderers.textAreaCellRenderer
-            : undefined,
+        cellRenderer: renderer,
+        cellEditor: isTags ? this.cellEditors.tagsCellEditor : undefined,
+        cellEditorPopup: isTags,
+        ...(isTags && {
+          width: 130,
+          valueFormatter: (p) =>
+            (Array.isArray(p.value) ? p.value : [])
+              .map((k) => TableManager.TAGS[k]?.label ?? k)
+              .join(", "),
+          equals: (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []),
+          comparator: (a, b) => {
+            const f = (v) =>
+              (v ?? []).map((k) => TableManager.TAGS[k]?.label ?? k).join(", ");
+            return f(a).localeCompare(f(b));
+          },
+        }),
       };
     });
   }
 
   static addDataset(ds, name) {
     ds.headers.unshift("Notes");
+    ds.headers.unshift("Tags");
     ds.filterModel = {};
     ds.selectedIds = new Set();
     ds.name = name;
@@ -681,7 +740,7 @@ class TableManager {
   }
 
   static async switchDataset(which) {
-    if (datasets._activeidx === which || which >= datasets._list.length) return;
+    if (datasets._activeidx === which) return;
 
     if (datasets._activeidx != -1) {
       datasets.getActive().selectedIds = new Set(
@@ -689,19 +748,25 @@ class TableManager {
       );
     }
 
-    datasets._activeidx = which;
-    let ds = datasets.getActive();
+    let ds = datasets.get(which);
     let savedState = await DataManager.getState(which);
 
     for (const k of Object.keys(savedState.notes)) {
       ds.rows[k].Notes = savedState.notes[k];
     }
-    if (!savedState.state.filter)
+    for (const k of Object.keys(savedState.tags)) {
+      ds.rows[k].Tags = savedState.tags[k];
+    }
+
+    if (!Object.keys(savedState.state).includes("filter")) {
       savedState.state.filter = {
-        filterModel: datasets.get(which).filterModel,
+        filterModel: ds.filterModel,
       };
-    console.log({ savedState });
-    this.initGrid(ds.headers, ds.rows, savedState.state);
+    } else {
+      ds.filterModel = savedState.state.filter.filterModel;
+    }
+    this.initGrid(which, ds.headers, ds.rows, savedState.state);
+    datasets._activeidx = which;
     document.getElementById("folder-filename").textContent = ds.name;
 
     if (ds.selectedIds && ds.selectedIds.size > 0) {
@@ -720,19 +785,32 @@ class TableManager {
       return;
     }
     let total = 0;
-    gridApi.forEachNode(() => total++);
-    let displayed = gridApi.getDisplayedRowCount();
-    let selected = gridApi.getSelectedRows().length;
-    UIManager.els.status.textContent =
-      `${displayed} shown / ${total} total rows` +
-      (selected > 0 ? ` — ${selected} selected`  : "");
+    let selected = 0;
+    let selectedHidden = 0;
+
+    gridApi.forEachNode((node) => {
+      total++;
+      if (node.isSelected()) {
+        selected++;
+        if (!node.displayed) selectedHidden++;
+      }
+    });
+
+    const displayed = gridApi.getDisplayedRowCount();
+
+    let text = `${displayed} shown / ${total} total rows`;
+    if (selected > 0) {
+      text += ` — ${selected} selected`;
+      if (selectedHidden > 0) text += ` (${selectedHidden} hidden by filters)`;
+    }
+    UIManager.els.status.textContent = text;
   }
 
-  static updateDatasetsState() {
-    datasets.columnState = gridApi.getColumnState();
-    datasets.getActive().filterModel = gridApi.getFilterModel();
+  static async updateDatasetsState(ds_idx, api) {
+    datasets.columnState = api.getColumnState();
+    datasets.get(ds_idx).filterModel = api.getFilterModel();
     TableManager.updateStatus();
-    DataManager.saveState(datasets._activeidx, gridApi.getState());
+    await DataManager.saveState(datasets._activeidx, api.getState());
   }
 
   static cellRenderers = {
@@ -769,6 +847,78 @@ class TableManager {
       a.style.color = "var(--accent)";
       a.addEventListener("click", (e) => e.stopPropagation()); // prevent row selection toggling on click
       return a;
+    },
+
+    tagsCellRenderer: (params) => {
+      const keys = Array.isArray(params.value) ? params.value : [];
+      const wrap = document.createElement("div");
+      wrap.style.cssText =
+        "display:flex;gap:4px;align-items:center;height:100%;overflow:hidden";
+
+      for (const key of keys) {
+        const t = TableManager.TAGS[key];
+        if (!t) continue; // ignora chiavi sconosciute
+        const chip = document.createElement("span");
+        chip.textContent = t.label;
+        chip.classList.add("tagChip");
+        chip.style.cssText = `background:${t.bg};color:${t.fg};`;
+        wrap.appendChild(chip);
+      }
+      return wrap;
+    },
+  };
+
+  static cellEditors = {
+    tagsCellEditor: class {
+      init(params) {
+        this.params = params;
+        this.selected = new Set(
+          Array.isArray(params.value) ? params.value : [],
+        );
+
+        this.el = document.createElement("div");
+        this.el.style.cssText =
+          "padding:8px;background:var(--bg, #fff);border:1px solid #ccc;border-radius:6px;" +
+          "display:flex;flex-direction:column;gap:6px;";
+
+        for (const [key, t] of Object.entries(TableManager.TAGS)) {
+          const label = document.createElement("label");
+          label.style.cssText =
+            "display:flex;gap:6px;align-items:center;cursor:pointer";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = this.selected.has(key);
+          cb.addEventListener("change", () => {
+            cb.checked ? this.selected.add(key) : this.selected.delete(key);
+          });
+
+          const chip = document.createElement("span");
+          chip.textContent = t.label;
+          chip.classList.add("tagChip");
+          chip.style.cssText = `background:${t.bg};color:${t.fg};`;
+
+          label.append(cb, chip);
+          this.el.appendChild(label);
+        }
+
+        this.el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") this.params.stopEditing();
+        });
+      }
+
+      getGui() {
+        return this.el;
+      }
+      getValue() {
+        return [...this.selected];
+      }
+      isPopup() {
+        return true;
+      }
+      afterGuiAttached() {
+        this.el.querySelector("input")?.focus();
+      }
     },
   };
 
@@ -841,6 +991,18 @@ class TableManager {
       );
       this.bodyEl.appendChild(searchBox);
 
+      const toggle = document.createElement("label");
+      toggle.className = "checkbox-filter-onlyvisible";
+      const tcb = document.createElement("input");
+      tcb.type = "checkbox";
+      tcb.checked = this.onlyVisible;
+      tcb.addEventListener("change", () => {
+        this.onlyVisible = tcb.checked;
+        this.renderList(searchBox.value); // il tuo input di ricerca
+      });
+      toggle.append(tcb, document.createTextNode(" Only visible values"));
+      this.bodyEl.appendChild(toggle);
+
       const actions = document.createElement("div");
       actions.className = "checkbox-filter-actions";
       const selectAllBtn = document.createElement("button");
@@ -851,7 +1013,7 @@ class TableManager {
         this.params.filterChangedCallback();
       });
       const clearBtn = document.createElement("button");
-      clearBtn.textContent = "Clear";
+      clearBtn.textContent = "Exclude all";
       clearBtn.addEventListener("click", () => {
         this.selected = new Set();
         this.renderList(searchBox.value);
@@ -880,7 +1042,17 @@ class TableManager {
         this.selected = null;
     }
 
+    getVisibleValues() {
+      const set = new Set();
+      this.params.api.forEachNodeAfterFilterAndSort((node) => {
+        set.add(String(this.params.getValue(node) ?? ""));
+      });
+      return set;
+    }
+
     renderList(searchTerm) {
+      const visible = this.onlyVisible ? this.getVisibleValues() : null;
+
       this.listEl.innerHTML = "";
 
       const missing = this.selected
@@ -899,6 +1071,7 @@ class TableManager {
       const term = searchTerm.toLowerCase();
       this.allValues
         .filter((v) => v.toLowerCase().includes(term))
+        .filter((v) => !visible || visible.has(v) )
         .forEach((v) => {
           const row = document.createElement("label");
           row.className = "checkbox-filter-row";
@@ -1001,7 +1174,6 @@ class TableManager {
         this.termsEl.appendChild(row);
       });
       this.updateHiddenSelectedInfo(this.termsEl);
-
     }
 
     activeTerms() {
