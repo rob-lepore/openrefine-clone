@@ -41,7 +41,11 @@ export class TableManager {
         filter: "agTextColumnFilter",
         floatingFilter: true,
       },
-      rowSelection: "multiple",
+      rowSelection: {
+        mode: "singleRow",
+        checkboxes: false,
+        enableClickSelection: false, // il click non seleziona né deseleziona
+      },
       rowHeight: 50,
       suppressRowClickSelection: true,
       animateRows: true,
@@ -77,6 +81,10 @@ export class TableManager {
         datasets.getActive().rows[rowID][e.column.colId] = e.newValue;
         this.updateDatasetsState(ds_idx, e.api);
       },
+      onRowSelected: (e) => {
+        console.log(e.node.id, e.node.isSelected(), e.source);
+        console.trace();
+      }
     };
 
     columnDefs[0].checkboxSelection = true;
